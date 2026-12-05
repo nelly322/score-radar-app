@@ -430,6 +430,7 @@ K("sending","Envoi…","Sending…","Enviando…","جارٍ الإرسال…","
 K("c_auto","Coupons composés automatiquement avec les pronos les plus sûrs du jour.","Slips built automatically from today's safest picks.","Bilhetes montados automaticamente com os palpites mais seguros do dia.","قسائم تُركَّب تلقائيًا من أكثر توقعات اليوم ثقة.","Boletos creados automáticamente con los pronósticos más seguros del día.");
 K("c_none","Pas assez de pronos aujourd'hui pour composer un coupon.","Not enough picks today to build a slip.","Poucos palpites hoje para montar um bilhete.","لا توجد توقعات كافية اليوم لتكوين قسيمة.","No hay suficientes pronósticos hoy para crear un boleto.");
 K("up_fail","Envoi impossible. Réessaie avec une connexion plus stable.","Upload failed. Try again with a more stable connection.","Falha no envio. Tente com uma conexão mais estável.","فشل الإرسال. حاول باتصال أكثر استقرارًا.","Error al enviar. Inténtalo con una conexión más estable.");
+K("e_pend","Tu as déjà une demande en cours de vérification. Attends la réponse avant d'en envoyer une autre.","You already have a request being checked. Wait for the answer before sending another.","Você já tem um pedido em verificação. Aguarde a resposta antes de enviar outro.","لديك طلب قيد المراجعة بالفعل. انتظر الرد قبل إرسال طلب آخر.","Ya tienes una solicitud en revisión. Espera la respuesta antes de enviar otra.","Zaten kontrol edilen bir talebin var. Başka bir talep göndermeden önce yanıtı bekle.","आपका एक अनुरोध पहले से जाँच में है। दूसरा भेजने से पहले जवाब का इंतज़ार करें।","আপনার একটি অনুরোধ ইতিমধ্যে যাচাই হচ্ছে। আরেকটি পাঠানোর আগে উত্তরের জন্য অপেক্ষা করুন।");
 /* ---------- pays : ISO, indicatif ---------- */
 var AFR="DZ213,AO244,BJ229,BW267,BF226,BI257,CV238,CM237,CF236,TD235,KM269,CG242,CD243,CI225,DJ253,EG20,GQ240,ER291,SZ268,ET251,GA241,GM220,GH233,GN224,GW245,KE254,LS266,LR231,LY218,MG261,MW265,ML223,MR222,MU230,MA212,MZ258,NA264,NE227,NG234,RW250,ST239,SN221,SC248,SL232,SO252,ZA27,SS211,SD249,TZ255,TG228,TN216,UG256,ZM260,ZW263";
 var OTH="KZ7,BD880,NP977,BR55,IN91,PK92,LK94,UZ998,AZ994,TR90,ID62,PH63,MX52,PE51,CO57,BO591,HT509";
@@ -489,6 +490,25 @@ function upload(bucket,path,blob){
   return raw("/storage/v1/object/"+bucket+"/"+enc(path),{method:"POST",body:blob,headers:{"Content-Type":blob.type||"application/octet-stream","x-upsert":"false"}})
    .then(function(r){if(!r.ok)return r.json().then(function(j){throw j});return true});
 }
+function dhash(src){
+  return new Promise(function(res,rej){
+    var im=new Image();
+    im.onload=function(){try{
+      var W=32,H=32,src=im,sw=im.naturalWidth||im.width,sh=im.naturalHeight||im.height,c,x;
+      /* reduction par etapes (moyenne de zones) : meme resultat meme si l'image a ete recompressee ou redimensionnee */
+      while(sw>W*2||sh>H*2){var nw=Math.max(W,Math.ceil(sw/2)),nh=Math.max(H,Math.ceil(sh/2));
+        c=document.createElement("canvas");c.width=nw;c.height=nh;x=c.getContext("2d");x.imageSmoothingEnabled=true;try{x.imageSmoothingQuality="high"}catch(e){}
+        x.fillStyle="#fff";x.fillRect(0,0,nw,nh);x.drawImage(src,0,0,nw,nh);src=c;sw=nw;sh=nh}
+      c=document.createElement("canvas");c.width=W;c.height=H;x=c.getContext("2d");x.imageSmoothingEnabled=true;try{x.imageSmoothingQuality="high"}catch(e){}
+      x.fillStyle="#fff";x.fillRect(0,0,W,H);x.drawImage(src,0,0,W,H);
+      var d=x.getImageData(0,0,W,H).data,g=[],i,m=0;
+      for(i=0;i<W*H;i++){var v=.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2];g.push(v);m+=v}
+      m/=W*H;
+      var hex="";for(i=0;i<W*H;i+=4)hex+=((g[i]>m?8:0)+(g[i+1]>m?4:0)+(g[i+2]>m?2:0)+(g[i+3]>m?1:0)).toString(16);
+      res(hex)}catch(e){rej(e)}};
+    im.onerror=function(){rej(new Error("img"))};
+    im.src=src});
+}
 function dataBlob(d){var p=d.split(","),m=/data:(.*?);/.exec(p[0])[1],b=atob(p[1]),n=b.length,u=new Uint8Array(n);while(n--)u[n]=b.charCodeAt(n);return new Blob([u],{type:m})}
 function signed(paths){
   return Promise.all(paths.map(function(p){return raw("/storage/v1/object/sign/proofs/"+enc(p),{method:"POST",json:{expiresIn:3600}}).then(function(r){return r.json()}).then(function(j){return j.signedURL?SBU+"/storage/v1"+j.signedURL:""}).catch(function(){return""})}));
@@ -539,7 +559,7 @@ function loadOwner(){
     var pp=ids.length?jget("/rest/v1/profiles?select=id,phone,country&id=in.("+ids.join(",")+")"):Promise.resolve([]);
     return pp.then(function(ps){
       var m={};ps.forEach(function(p){m[p.id]=p});
-      S.reqs=rs.map(function(r){var u=m[r.user_id]||{};return{id:r.id,bm:r.bookmaker,p:[r.proof1,r.proof2],phone:u.phone||"?",country:u.country,at:r.created_at,imgs:null,ai:r.ai_result||null,note:r.ai_note||"",aist:r.ai_status||""}});
+      S.reqs=rs.map(function(r){var u=m[r.user_id]||{};return{id:r.id,bm:r.bookmaker,p:[r.proof1,r.proof2],phone:u.phone||"?",country:u.country,at:r.created_at,imgs:null,ai:r.ai_result||null,note:r.ai_note||"",aist:r.ai_status||"",dup:r.dup_flag||""}});
       return Promise.all(S.reqs.map(function(q){return signed(q.p).then(function(u){q.imgs=u})}));
     });
   }).then(function(){return jget("/rest/v1/vip_requests?select=id,user_id,created_at,ai_note&ai_status=eq.auto_ok&order=decided_at.desc&limit=8").catch(function(){return[]})}).then(function(rs){
@@ -808,6 +828,7 @@ function ownerView(){
       h+='<div class="card" style="display:flex;flex-direction:column;gap:10px"><div class="row" style="justify-content:space-between"><span class="plate" style="width:100px;height:44px;padding:5px">'+bmLogo(q.bm)+'</span><span class="badge b-p">'+t("st_p")+'</span></div>'+
       '<div class="row" style="justify-content:space-between"><b dir="ltr">'+esc(q.phone)+'</b><span class="mini" dir="ltr">'+esc(new Date(q.at).toLocaleString())+'</span></div>'+
       '<div class="thumbs"><a href="'+esc(im[0]||"#")+'" target="_blank" rel="noopener"><img src="'+esc(im[0]||"")+'" alt=""></a><a href="'+esc(im[1]||"#")+'" target="_blank" rel="noopener"><img src="'+esc(im[1]||"")+'" alt=""></a></div>'+
+      (q.dup?'<div class="card" style="background:#3a1219;border-color:var(--bad);padding:10px;font-size:14px"><b style="color:var(--bad)">⚠️ Capture suspecte</b><br>'+esc(q.dup)+'</div>':'')+
       aiBox(q)+
       '<div class="row" style="flex-wrap:nowrap"><button type="button" class="btn" data-a="approve" data-v="'+q.id+'">'+t("adm_ok")+'</button><button type="button" class="btn alt" data-a="refuse" data-v="'+q.id+'">'+t("adm_no")+'</button></div></div>'});
     if(S.autos&&S.autos.length){h+='<h2 style="font-size:17px;margin:6px 0 0">Validés automatiquement par l\'IA</h2>';S.autos.forEach(function(x){h+='<div class="card" style="padding:10px 12px"><div class="row" style="justify-content:space-between"><b dir="ltr">'+esc(x.phone)+'</b><span class="mini" dir="ltr">'+esc(new Date(x.at).toLocaleDateString())+'</span></div>'+(x.note?'<div class="sub" style="font-size:12.5px">'+esc(x.note)+'</div>':'')+'</div>'});h+='<p class="sub" style="font-size:12.5px">Pour retirer un VIP : Supabase → Table Editor → profiles → is_vip = false.</p>'}
@@ -993,11 +1014,12 @@ document.addEventListener("click",function(e){
     if(!S.draft[0]||!S.draft[1]){S.err=t("need2");render();return}
     S.busy=true;S.err="";render();
     var ts=Date.now(),uid=AUTH.uid,p1=uid+"/"+ts+"-1.jpg",p2=uid+"/"+ts+"-2.jpg",imgs=S.draft.slice();
-    upload("proofs",p1,dataBlob(imgs[0])).then(function(){return upload("proofs",p2,dataBlob(imgs[1]))})
-     .then(function(){return jsend("/rest/v1/vip_requests","POST",{bookmaker:S.bm,proof1:p1,proof2:p2},"return=representation")})
+    var ins=function(hs){var row={bookmaker:S.bm,proof1:p1,proof2:p2};if(hs){row.hash1=hs[0];row.hash2=hs[1]}return jsend("/rest/v1/vip_requests","POST",row,"return=representation")};
+    Promise.all([dhash(imgs[0]),dhash(imgs[1])]).catch(function(){return null})
+     .then(function(hs){return upload("proofs",p1,dataBlob(imgs[0])).then(function(){return upload("proofs",p2,dataBlob(imgs[1]))}).then(function(){return ins(hs).catch(function(er){if(hs&&er&&(er.code==="PGRST204"||/hash/i.test(JSON.stringify(er))))return ins(null);throw er})})})
      .then(function(rows){var rid=rows&&rows[0]&&rows[0].id;return loadProof().then(function(){return rid})})
      .then(function(rid){if(S.proof)S.proof.imgs=imgs;S.draft=[null,null];S.steps=[1,1,1];save();S.busy=false;render();window.scrollTo(0,0);if(rid)analyzeProof(rid)})
-     .catch(function(){S.busy=false;S.err=t("up_fail");render()});
+     .catch(function(er){S.busy=false;S.err=(er&&(er.code==="23505"||/duplicate|unique/i.test(String(er.message||""))))?t("e_pend"):t("up_fail");render()});
   }
   else if(a==="approve"||a==="refuse"){
     if(S.busy)return;S.busy=true;
