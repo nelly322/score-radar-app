@@ -572,7 +572,7 @@ function authCall(kind,email,pw,meta){
 function dayIdx(d){var a=new Date(d);a.setHours(0,0,0,0);var b=new Date();b.setHours(0,0,0,0);return Math.round((a-b)/864e5)}
 function loadMatches(){
   var d=new Date();d.setHours(0,0,0,0);
-  return jget("/rest/v1/matches?select=id,comp,comp_name,home,away,home_logo,away_logo,kickoff&kickoff=gte."+encodeURIComponent(d.toISOString())+"&order=kickoff.asc&limit=400").then(function(rs){
+  return jget("/rest/v1/matches?select=*&kickoff=gte."+encodeURIComponent(d.toISOString())+"&order=kickoff.asc&limit=400").then(function(rs){
     M=rs.map(function(r){
       if(!COMP[r.comp]){COMP[r.comp]=[r.comp_name||r.comp,"","O"]}
       if(CORD.indexOf(r.comp)<0)CORD.push(r.comp);
